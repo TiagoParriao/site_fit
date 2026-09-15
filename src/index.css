@@ -1036,6 +1036,40 @@ button:disabled {
   color: var(--primary);
 }
 
+.finance-tag-pendente {
+  background: rgba(240, 160, 32, 0.14);
+  border-color: transparent;
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.finance-row-pendente {
+  background: rgba(240, 160, 32, 0.08);
+}
+
+.finance-row-pendente td {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+
+.confirm-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--warning);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.confirm-button:hover {
+  opacity: 0.85;
+}
+
 .pocket-list {
   list-style: none;
   margin: 0;

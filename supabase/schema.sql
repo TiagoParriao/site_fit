@@ -695,3 +695,15 @@ create policy "group_members_delete_by_owner" on public.group_members
         and groups.created_by = auth.uid()
     )
   );
+
+-- ============ MIGRAÇÃO: confirmar lançamento agendado ============
+-- Lançamento futuro (entrada ou saída na conta) agora nasce com
+-- confirmado = false. Quando a data chega, ele NÃO entra mais sozinho no
+-- saldo — fica destacado em Lançamentos esperando a pessoa clicar em
+-- "Confirmar pagamento/recebimento" (dá pra conferir no banco antes de
+-- contar como certo). Lançamento com data de hoje/passado, ou no cartão de
+-- crédito (que já depende de "Pagar fatura agora" pra mexer no saldo),
+-- nasce confirmado — não precisa de outro clique. Default true pra não
+-- deixar nada que já existe pendente de uma hora pra outra.
+
+alter table public.finance_logs add column if not exists confirmado boolean not null default true;

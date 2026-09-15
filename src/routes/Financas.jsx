@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import FinanceHistoryChart from '../components/FinanceHistoryChart'
 import { todayISO } from '../lib/dates'
-import { PencilIcon, TrashIcon, UndoIcon } from '../components/icons'
+import { PencilIcon, TrashIcon, UndoIcon, CheckIcon } from '../components/icons'
 
 const FORMAS = [
   { key: 'debito', label: 'Conta (débito/pix/dinheiro)' },
@@ -70,6 +70,7 @@ export default function Financas() {
     e.preventDefault()
     setError('')
     const isDespesa = novoTipo === 'despesa'
+    const isCredito = isDespesa && novaForma === 'credito'
     const { error } = await supabase.from('finance_logs').insert({
       user_id: user.id,
       tipo: novoTipo,
@@ -78,6 +79,9 @@ export default function Financas() {
       descricao: novaDescricao || null,
       data: novaData,
       caixinha_id: isDespesa && novaCaixinhaId ? novaCaixinhaId : null,
+      // No cartão, quem já exige confirmação pra mexer no saldo é "Pagar fatura agora".
+      // Fora isso, lançamento com data futura só conta depois que a pessoa confirmar.
+      confirmado: isCredito ? true : novaData <= hoje,
     })
     if (error) {
       setError(error.message)
@@ -91,6 +95,16 @@ export default function Financas() {
 
   async function handleDelete(id) {
     await supabase.from('finance_logs').delete().eq('id', id)
+    load()
+  }
+
+  async function handleConfirmar(id) {
+    setError('')
+    const { error } = await supabase.from('finance_logs').update({ confirmado: true }).eq('id', id)
+    if (error) {
+      setError(error.message)
+      return
+    }
     load()
   }
 
@@ -156,6 +170,7 @@ export default function Financas() {
         descricao: 'Pagamento da fatura do cartão',
         data: todayISO(),
         eh_pagamento_fatura: true,
+        confirmado: true,
       })
       .select()
       .single()
@@ -239,6 +254,7 @@ export default function Financas() {
       data: todayISO(),
       caixinha_id: pocket.id,
       eh_transferencia_caixinha: true,
+      confirmado: true,
     })
     if (insertError) {
       setError(insertError.message)
@@ -277,6 +293,7 @@ export default function Financas() {
       caixinha_id: pocket.id,
       eh_transferencia_caixinha: true,
       rendimento_caixinha: rendimento > 0 ? rendimento : null,
+      confirmado: true,
     })
     if (insertError) {
       setError(insertError.message)
@@ -318,8 +335,12 @@ export default function Financas() {
   )
 
   const saldoAtual = useMemo(() => {
-    const entrou = entradas.filter((l) => l.data <= hoje).reduce((sum, l) => sum + Number(l.valor), 0)
-    const saiu = saidasConta.filter((l) => l.data <= hoje).reduce((sum, l) => sum + Number(l.valor), 0)
+    const entrou = entradas
+      .filter((l) => l.data <= hoje && l.confirmado)
+      .reduce((sum, l) => sum + Number(l.valor), 0)
+    const saiu = saidasConta
+      .filter((l) => l.data <= hoje && l.confirmado)
+      .reduce((sum, l) => sum + Number(l.valor), 0)
     return saldoInicial + entrou - saiu
   }, [entradas, saidasConta, saldoInicial, hoje])
 
@@ -340,17 +361,26 @@ export default function Financas() {
   const logsConta = useMemo(
     () =>
       [...entradas, ...saidasConta]
-        .filter((l) => l.data <= hoje)
+        .filter((l) => l.data <= hoje && l.confirmado)
         .sort((a, b) => (a.data < b.data ? -1 : 1)),
     [entradas, saidasConta, hoje]
   )
 
+  // "A vencer" = ainda não é um fato: ou a data não chegou, ou já chegou mas a pessoa
+  // ainda não confirmou. Só sai daqui (e entra em Lançamentos) depois de confirmado —
+  // por isso um item vencido sem confirmação fica aqui, destacado, até o clique.
   const logsFuturos = useMemo(
-    () => logs.filter((l) => l.data > hoje).sort((a, b) => (a.data < b.data ? -1 : 1)),
+    () =>
+      logs
+        .filter((l) => l.data > hoje || !l.confirmado)
+        .sort((a, b) => (a.data < b.data ? -1 : 1)),
     [logs, hoje]
   )
   const logsPassados = useMemo(
-    () => logs.filter((l) => l.data <= hoje).sort((a, b) => (a.data < b.data ? 1 : -1)),
+    () =>
+      logs
+        .filter((l) => l.data <= hoje && l.confirmado)
+        .sort((a, b) => (a.data < b.data ? 1 : -1)),
     [logs, hoje]
   )
   const totalAVencer = useMemo(
@@ -372,14 +402,16 @@ export default function Financas() {
     return map
   }, [logsFuturos])
 
-  // Se tudo que ainda não caiu (entradas e saídas futuras na conta) caísse hoje, e a fatura
-  // em aberto fosse paga junto — sem limite de mês, pra dar pra planejar vários meses à frente.
-  // Saídas futuras vinculadas a uma caixinha ficam de fora: esse dinheiro já saiu do saldo
-  // quando foi guardado lá, contar de novo aqui seria descontar duas vezes.
+  // Se tudo que ainda está em "A vencer" (futuro ou vencido mas não confirmado) caísse
+  // hoje, e a fatura em aberto fosse paga junto — sem limite de mês, pra dar pra planejar
+  // vários meses à frente. Saídas vinculadas a uma caixinha ficam de fora: esse dinheiro já
+  // saiu do saldo quando foi guardado lá, contar de novo aqui seria descontar duas vezes.
   const projecao = useMemo(() => {
-    const entrou = entradas.filter((l) => l.data > hoje).reduce((sum, l) => sum + Number(l.valor), 0)
+    const entrou = entradas
+      .filter((l) => l.data > hoje || !l.confirmado)
+      .reduce((sum, l) => sum + Number(l.valor), 0)
     const saiu = saidasConta
-      .filter((l) => l.data > hoje && !l.caixinha_id)
+      .filter((l) => (l.data > hoje || !l.confirmado) && !l.caixinha_id)
       .reduce((sum, l) => sum + Number(l.valor), 0)
     return saldoAtual + entrou - saiu - faturaAberta
   }, [entradas, saidasConta, saldoAtual, faturaAberta, hoje])
@@ -451,13 +483,18 @@ export default function Financas() {
         </tr>
       )
     }
+    // Data já chegou (ou passou) mas a pessoa ainda não confirmou — não conta no saldo
+    // até o clique em "Confirmar". Item com data futura não entra aqui: só fica pendente
+    // quando o dia realmente chega, é aí que precisa da confirmação.
+    const pendente = !log.confirmado && log.data <= hoje
     return (
-      <tr key={log.id}>
+      <tr key={log.id} className={pendente ? 'finance-row-pendente' : undefined}>
         <td data-label="Data">{new Date(`${log.data}T00:00:00`).toLocaleDateString('pt-BR')}</td>
         <td data-label="Tipo">{log.tipo === 'receita' ? 'Entrada' : 'Saída'}</td>
         <td data-label="Descrição">
           {log.descricao || log.categoria || '-'}
           <span className="finance-tags">
+            {pendente && <span className="finance-tag finance-tag-pendente">aguardando confirmação</span>}
             {log.tipo === 'despesa' && (
               <>
                 <span className="finance-tag">{formaLabel(log.forma_pagamento || 'debito')}</span>
@@ -489,6 +526,11 @@ export default function Financas() {
               </button>
             ) : log.eh_transferencia_caixinha ? null : (
               <>
+                {pendente && (
+                  <button className="confirm-button" onClick={() => handleConfirmar(log.id)}>
+                    <CheckIcon size={13} /> Confirmar {log.tipo === 'receita' ? 'recebimento' : 'pagamento'}
+                  </button>
+                )}
                 <button className="icon-button" title="editar" onClick={() => startEdit(log)}>
                   <PencilIcon />
                 </button>
@@ -613,9 +655,10 @@ export default function Financas() {
       <div className="card finance-future-card">
         <h2>A vencer</h2>
         <p className="empty-state">
-          Lançamentos com data futura — o que ainda não caiu na conta — somados à fatura do cartão já em aberto. Sem
-          limite de mês: lance quantos meses à frente quiser pra se planejar. Saídas marcadas como "coberta" por uma
-          caixinha não entram na projeção abaixo, porque esse dinheiro já saiu do saldo quando foi guardado lá.
+          Lançamentos com data futura, mais os que já venceram mas ainda esperam sua confirmação — somados à fatura
+          do cartão já em aberto. Sem limite de mês: lance quantos meses à frente quiser pra se planejar. Saídas
+          marcadas como "coberta" por uma caixinha não entram na projeção abaixo, porque esse dinheiro já saiu do
+          saldo quando foi guardado lá.
         </p>
         <p className="finance-invoice-note">
           Se tudo isso cair hoje, seu saldo em conta fica em{' '}
