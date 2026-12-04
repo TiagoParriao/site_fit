@@ -1946,6 +1946,50 @@ input:focus, select:focus { outline: 2px solid #f3b6a5; }
 .task-add-form > * { min-width: 0; width: 100%; box-sizing: border-box; }
 .task-add-form button { align-self: stretch; }
 
+.task-paste-open { align-self: flex-start; font-size: 14px; font-weight: 700; padding: 0; }
+.task-paste { display: flex; flex-direction: column; gap: 10px; }
+.task-paste-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.task-paste-head h2 { margin: 0; font-size: 17px; }
+.task-paste-help { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.task-paste-help code { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; font-size: 12px; overflow-wrap: anywhere; }
+.task-paste textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: #fff;
+  resize: vertical;
+}
+.task-paste-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.task-paste-preview li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 13px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.task-paste-preview li:first-child { border-top: none; }
+.task-paste-preview li > span:first-child { flex: 1 1 160px; font-weight: 600; }
+.task-paste-obs { flex-basis: 100%; color: var(--text-muted); font-size: 12px; }
+.task-paste-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.task-paste-ok { color: #2f8a57; font-size: 13px; font-weight: 700; }
+
 .task-area-tabs { flex-wrap: wrap; margin: 0; }
 .task-area-tabs .section-tab { padding: 6px 13px; font-size: 13px; }
 
@@ -2107,4 +2151,6 @@ input:focus, select:focus { outline: 2px solid #f3b6a5; }
   .task-prazo-hoje { background: rgba(240, 160, 32, 0.14); color: #f2c46d; border-color: rgba(240, 160, 32, 0.35); }
   .task-prazo-atrasado { background: rgba(217, 86, 86, 0.15); color: #f08b8b; border-color: rgba(217, 86, 86, 0.35); }
   .task-card-editing textarea { background: #2c2d31; }
+  .task-paste textarea { background: #2c2d31; }
+  .task-paste-ok { color: #6fd39a; }
 }

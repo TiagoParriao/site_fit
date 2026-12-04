@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
-import { todayISO } from '../lib/dates'
+import { todayISO, addDaysISO } from '../lib/dates'
 import { PencilIcon, TrashIcon } from '../components/icons'
 
 const COLUNAS = [
@@ -31,6 +31,50 @@ function prazoClasse(task, hoje) {
 function ordemNoFim(tasks, status) {
   const daColuna = tasks.filter((t) => t.status === status)
   return daColuna.length === 0 ? 0 : Math.max(...daColuna.map((t) => t.ordem)) + 1
+}
+
+// Entende "10/12", "10/12/2026", "10/12/26" e "2026-12-10". Sem ano, usa o ano
+// atual — a não ser que a data já tenha passado há mais de 2 meses (aí é o ano
+// que vem: em dezembro, "10/01" quer dizer janeiro seguinte).
+function lerData(texto, hoje) {
+  const iso = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+  const br = texto.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/)
+  let ano, mes, dia
+  if (iso) [, ano, mes, dia] = iso.map(Number)
+  else if (br) {
+    dia = Number(br[1])
+    mes = Number(br[2])
+    ano = br[3] ? Number(br[3].length === 2 ? `20${br[3]}` : br[3]) : null
+  } else return null
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return null
+  const montar = (a) => `${a}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+  if (ano) return montar(ano)
+  const anoAtual = Number(hoje.slice(0, 4))
+  const candidato = montar(anoAtual)
+  return candidato < addDaysISO(hoje, -60) ? montar(anoAtual + 1) : candidato
+}
+
+// Uma tarefa por linha: "Título | Área | prazo | observação". Só o título é
+// obrigatório; área e prazo podem vir em qualquer ordem depois dele.
+// Marcadores de lista no começo ("- ", "• ", "1. ", "[ ] ") são ignorados.
+function lerLista(texto, areas, hoje) {
+  return texto
+    .split('\n')
+    .map((linha) => linha.replace(/^\s*(?:[-*•–]|\d+[.)]|\[[ xX]?\])\s*/, '').trim())
+    .filter(Boolean)
+    .map((linha) => {
+      const [titulo, ...resto] = linha.split('|').map((p) => p.trim())
+      const tarefa = { titulo, area: null, prazo: null, observacao: null }
+      for (const parte of resto) {
+        if (!parte) continue
+        const data = !tarefa.prazo && lerData(parte, hoje)
+        if (data) tarefa.prazo = data
+        else if (!tarefa.area) tarefa.area = areas.find((a) => a.toLowerCase() === parte.toLowerCase()) ?? parte
+        else tarefa.observacao = tarefa.observacao ? `${tarefa.observacao} | ${parte}` : parte
+      }
+      return tarefa
+    })
+    .filter((t) => t.titulo)
 }
 
 function TaskCard({ task, hoje, areas, onMove, onUpdate, onDelete, onDragStart, onDragEnd, onDropBefore, dragging }) {
@@ -169,6 +213,11 @@ export default function Tarefas() {
   const [colunaAlvo, setColunaAlvo] = useState(null)
   const [verTodosFeitos, setVerTodosFeitos] = useState(false)
 
+  const [colarAberto, setColarAberto] = useState(false)
+  const [textoLista, setTextoLista] = useState('')
+  const [salvandoLista, setSalvandoLista] = useState(false)
+  const [avisoLista, setAvisoLista] = useState('')
+
   const hoje = todayISO()
 
   const load = useCallback(async () => {
@@ -233,6 +282,29 @@ export default function Tarefas() {
     setNovoPrazo('')
   }
 
+  const listaLida = useMemo(() => lerLista(textoLista, areas, hoje), [textoLista, areas, hoje])
+
+  async function handleAddLista(e) {
+    e.preventDefault()
+    if (listaLida.length === 0) return
+    setError('')
+    setAvisoLista('')
+    setSalvandoLista(true)
+    const inicio = ordemNoFim(tasks, 'a_fazer')
+    const { data, error } = await supabase
+      .from('tasks')
+      .insert(listaLida.map((t, i) => ({ ...t, user_id: user.id, status: 'a_fazer', ordem: inicio + i })))
+      .select()
+    setSalvandoLista(false)
+    if (error) {
+      setError('Não foi possível adicionar a lista. Nada foi gravado; tente de novo.')
+      return
+    }
+    setTasks((prev) => [...prev, ...data])
+    setTextoLista('')
+    setAvisoLista(`${data.length} ${data.length === 1 ? 'tarefa adicionada' : 'tarefas adicionadas'} em "A fazer".`)
+  }
+
   function handleMove(task, status) {
     patch(task.id, { ...camposDeStatus(task, status), ordem: ordemNoFim(tasks, status) })
   }
@@ -295,6 +367,57 @@ export default function Tarefas() {
           ))}
         </datalist>
       </form>
+
+      {colarAberto ? (
+        <form className="card task-paste" onSubmit={handleAddLista}>
+          <div className="task-paste-head">
+            <h2>Colar lista</h2>
+            <button type="button" className="link-button" onClick={() => setColarAberto(false)}>
+              Fechar
+            </button>
+          </div>
+          <p className="task-paste-help">
+            Uma tarefa por linha. Se quiser, separe com <code>|</code> a área, o prazo e uma observação:{' '}
+            <code>Protocolar contestação | Advocacia | 10/12</code>
+          </p>
+          <textarea
+            value={textoLista}
+            onChange={(e) => {
+              setTextoLista(e.target.value)
+              setAvisoLista('')
+            }}
+            placeholder={'Ligar pro cartório | Loteamento | 08/12\nRevisar contrato do hotel | Hotel\nComprar presente'}
+            rows={8}
+            aria-label="Lista de tarefas"
+          />
+          {listaLida.length > 0 && (
+            <ul className="task-paste-preview">
+              {listaLida.map((t, i) => (
+                <li key={i}>
+                  <span>{t.titulo}</span>
+                  {t.area && <span className="task-area-chip">{t.area}</span>}
+                  {t.prazo && <span className="task-prazo">{formatPrazo(t.prazo)}</span>}
+                  {t.observacao && <span className="task-paste-obs">{t.observacao}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="task-paste-actions">
+            <button type="submit" disabled={listaLida.length === 0 || salvandoLista}>
+              {salvandoLista
+                ? 'Adicionando...'
+                : listaLida.length > 0
+                  ? `Adicionar ${listaLida.length} ${listaLida.length === 1 ? 'tarefa' : 'tarefas'}`
+                  : 'Adicionar'}
+            </button>
+            {avisoLista && <span className="task-paste-ok">✓ {avisoLista}</span>}
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="link-button task-paste-open" onClick={() => setColarAberto(true)}>
+          + Colar uma lista de tarefas
+        </button>
+      )}
 
       {error && <p className="error">{error}</p>}
 
