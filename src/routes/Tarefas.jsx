@@ -320,6 +320,46 @@ export default function Tarefas() {
     }
   }
 
+  // Enquanto um cartão está sendo arrastado, o navegador não rola a página com
+  // a roda do mouse. Então a página rola sozinha quando o cartão chega perto da
+  // borda de cima (logo abaixo do menu fixo) ou de baixo da tela — quanto mais
+  // perto da borda, mais rápido.
+  useEffect(() => {
+    if (!draggingId) return
+    const FAIXA = 110
+    const VELOCIDADE_MAX = 22
+    let mouseY = null
+    let frame
+
+    function aoArrastar(e) {
+      mouseY = e.clientY
+    }
+
+    // Cartão arrastado para fora da janela: para de rolar.
+    function aoSair(e) {
+      if (!e.relatedTarget) mouseY = null
+    }
+
+    function rolar() {
+      if (mouseY !== null) {
+        const topo = (document.querySelector('.navbar')?.getBoundingClientRect().bottom ?? 0) + FAIXA
+        const base = window.innerHeight - FAIXA
+        if (mouseY < topo) window.scrollBy(0, -VELOCIDADE_MAX * Math.min(1, (topo - mouseY) / FAIXA))
+        else if (mouseY > base) window.scrollBy(0, VELOCIDADE_MAX * Math.min(1, (mouseY - base) / FAIXA))
+      }
+      frame = requestAnimationFrame(rolar)
+    }
+
+    document.addEventListener('dragover', aoArrastar)
+    document.addEventListener('dragleave', aoSair)
+    frame = requestAnimationFrame(rolar)
+    return () => {
+      document.removeEventListener('dragover', aoArrastar)
+      document.removeEventListener('dragleave', aoSair)
+      cancelAnimationFrame(frame)
+    }
+  }, [draggingId])
+
   function endDrag() {
     setDraggingId(null)
     setColunaAlvo(null)
