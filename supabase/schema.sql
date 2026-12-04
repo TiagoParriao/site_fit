@@ -707,3 +707,44 @@ create policy "group_members_delete_by_owner" on public.group_members
 -- deixar nada que já existe pendente de uma hora pra outra.
 
 alter table public.finance_logs add column if not exists confirmado boolean not null default true;
+
+-- ============ MIGRAÇÃO: tarefas (quadro Kanban) ============
+-- Gerenciador de tarefas pessoal. Igual a finanças, é 100% privado: o RLS
+-- NÃO usa shares_group_with, então ninguém do grupo vê as tarefas de outro.
+-- status = coluna do quadro. ordem é double precision pra poder soltar um
+-- cartão entre dois outros (fica com a média das ordens vizinhas) sem
+-- renumerar a coluna inteira. concluida_em é preenchido quando vai pra
+-- "feito" e limpo quando sai de lá.
+
+create table if not exists public.tasks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  titulo text not null check (length(trim(titulo)) > 0),
+  area text,
+  prazo date,
+  observacao text,
+  status text not null default 'a_fazer' check (status in ('a_fazer', 'fazendo', 'aguardando', 'feito')),
+  ordem double precision not null default 0,
+  concluida_em timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists tasks_user_status_idx on public.tasks (user_id, status, ordem);
+
+alter table public.tasks enable row level security;
+
+drop policy if exists "tasks_select_self" on public.tasks;
+create policy "tasks_select_self" on public.tasks
+  for select using (user_id = auth.uid());
+
+drop policy if exists "tasks_insert_self" on public.tasks;
+create policy "tasks_insert_self" on public.tasks
+  for insert with check (user_id = auth.uid());
+
+drop policy if exists "tasks_update_self" on public.tasks;
+create policy "tasks_update_self" on public.tasks
+  for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "tasks_delete_self" on public.tasks;
+create policy "tasks_delete_self" on public.tasks
+  for delete using (user_id = auth.uid());

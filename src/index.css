@@ -1932,3 +1932,179 @@ input:focus, select:focus { outline: 2px solid #f3b6a5; }
   .chart-x-weekday { fill: #f4f1e9; }
   .mobile-nav, .navbar-links { background: rgba(31,32,35,.97); }
 }
+
+/* ============ Tarefas (quadro Kanban) ============ */
+
+.nav-label-short { display: none; }
+
+.task-add-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px 160px auto;
+  gap: 10px;
+  align-items: center;
+}
+.task-add-form > * { min-width: 0; width: 100%; box-sizing: border-box; }
+.task-add-form button { align-self: stretch; }
+
+.task-area-tabs { flex-wrap: wrap; margin: 0; }
+.task-area-tabs .section-tab { padding: 6px 13px; font-size: 13px; }
+
+.task-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.task-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.task-column-drop { border-color: var(--primary); background: #fff6f2; }
+
+.task-column-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 10px;
+}
+.task-column-head h2 { margin: 0; font-size: 14px; }
+.task-column-count {
+  min-width: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 750;
+  text-align: center;
+}
+.task-column-a_fazer .task-column-head h2::before,
+.task-column-fazendo .task-column-head h2::before,
+.task-column-aguardando .task-column-head h2::before,
+.task-column-feito .task-column-head h2::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+.task-column-a_fazer .task-column-head h2::before { background: var(--text-muted); }
+.task-column-fazendo .task-column-head h2::before { background: var(--primary); }
+.task-column-aguardando .task-column-head h2::before { background: var(--warning); }
+.task-column-feito .task-column-head h2::before { background: var(--success); }
+
+.task-column-body { display: flex; flex-direction: column; gap: 9px; flex: 1; }
+.task-column-empty { margin: 6px 4px; color: var(--text-muted); font-size: 12px; font-style: italic; }
+.task-column-body > .link-button { align-self: center; font-size: 12px; }
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgba(37, 36, 31, 0.04);
+  cursor: grab;
+  transition: opacity 0.15s ease, box-shadow 0.15s ease;
+}
+.task-card:hover { box-shadow: 0 6px 16px rgba(37, 36, 31, 0.08); }
+.task-card-dragging { opacity: 0.4; }
+.task-card-drop-before { box-shadow: 0 -3px 0 var(--primary); }
+.task-card-feito .task-card-titulo { color: var(--text-muted); text-decoration: line-through; }
+
+.task-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.task-card-titulo { font-size: 14px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.task-card-actions { display: flex; flex-shrink: 0; color: var(--text-muted); }
+.task-card-actions .icon-button,
+.task-card-move .icon-button { box-shadow: none; transform: none; }
+
+.task-card-obs {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-card-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.task-card-meta { display: flex; flex-wrap: wrap; gap: 5px; }
+.task-area-chip,
+.task-prazo {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.task-area-chip { background: #fff0e9; color: var(--primary-dark); }
+.task-prazo { background: var(--bg); color: var(--text-muted); border: 1px solid var(--border); }
+.task-prazo-hoje { background: #fff5df; color: #9a6514; border-color: #f2d59b; }
+.task-prazo-atrasado { background: #fdecec; color: var(--danger); border-color: #f3c4c4; }
+
+.task-card-move { display: flex; color: var(--text-muted); font-size: 11px; }
+.task-card-move .icon-button:disabled { opacity: 0.25; }
+
+.task-card-editing { cursor: default; gap: 7px; }
+.task-card-editing input,
+.task-card-editing textarea { width: 100%; box-sizing: border-box; font-size: 13px; padding: 8px 10px; }
+.task-card-editing textarea {
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: #fff;
+  resize: vertical;
+}
+.task-card-edit-actions { display: flex; align-items: center; gap: 10px; }
+.task-card-edit-actions button { padding: 7px 13px; font-size: 13px; }
+
+@media (max-width: 1050px) {
+  .task-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .nav-label-long { display: none; }
+  .nav-label-short { display: inline; }
+  .navbar-links a { padding: 10px 2px; }
+
+  .task-add-form { grid-template-columns: 1fr 1fr; }
+  .task-add-form > input:first-child { grid-column: 1 / -1; }
+  .task-add-form button { grid-column: 1 / -1; }
+
+  /* No celular as colunas viram um carrossel lateral (arrastar o dedo pro lado). */
+  .task-board {
+    display: flex;
+    gap: 12px;
+    margin: 0 -14px;
+    padding: 0 14px 6px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .task-column { flex: 0 0 82%; scroll-snap-align: center; }
+  .task-card { cursor: default; }
+  .task-card-move { font-size: 13px; }
+  .task-card-move .icon-button { padding: 6px 8px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .task-column-drop { background: rgba(233, 104, 71, 0.08); }
+  .task-area-chip { background: rgba(233, 104, 71, 0.14); color: #ff9a7e; }
+  .task-prazo-hoje { background: rgba(240, 160, 32, 0.14); color: #f2c46d; border-color: rgba(240, 160, 32, 0.35); }
+  .task-prazo-atrasado { background: rgba(217, 86, 86, 0.15); color: #f08b8b; border-color: rgba(217, 86, 86, 0.35); }
+  .task-card-editing textarea { background: #2c2d31; }
+}

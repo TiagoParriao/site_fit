@@ -9,6 +9,7 @@ import Weight from './routes/Weight'
 import Financas from './routes/Financas'
 import Group from './routes/Group'
 import Planning from './routes/Planning'
+import Tarefas from './routes/Tarefas'
 
 function AppLayout({ children }) {
   const { session } = useAuth()
@@ -55,6 +56,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute>
               <Group />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/tarefas"
+          element={
+            <ProtectedRoute>
+              <Tarefas />
             </ProtectedRoute>
           }
         />
