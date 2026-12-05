@@ -748,3 +748,230 @@ create policy "tasks_update_self" on public.tasks
 drop policy if exists "tasks_delete_self" on public.tasks;
 create policy "tasks_delete_self" on public.tasks
   for delete using (user_id = auth.uid());
+
+-- ============ MIGRAÇÃO: anki (flashcards com repetição espaçada) ============
+-- Réplica do modelo do Anki, 100% privada (RLS só do dono, igual finanças):
+-- presets de opções (anki_presets, = "deck config" do Anki), baralhos com
+-- hierarquia pelo nome "Pai::Filho", tipos de nota (campos + modelos de
+-- cartão + CSS), notas, cartões com o estado do FSRS e o histórico de
+-- revisões. Mídia (imagens/áudio) fica no bucket privado "anki-media", em
+-- "<user_id>/<sha1>.<ext>" (nome pelo conteúdo, então nada duplica);
+-- anki_media liga o nome que aparece no campo da nota ao arquivo.
+--
+-- Estados do cartão (iguais ao FSRS): 0 novo, 1 aprendendo, 2 revisão,
+-- 3 reaprendendo. Cartão novo usa "position" pra ordem de introdução.
+-- No histórico, kind = estado antes de responder (0 novo, 1 aprendendo,
+-- 2 revisão, 3 reaprendendo, 4 manual); rating 1-4 = Errei/Difícil/Bom/Fácil.
+
+create table if not exists public.anki_settings (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  config jsonb not null default '{}'::jsonb
+);
+
+create table if not exists public.anki_presets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  nome text not null,
+  config jsonb not null default '{}'::jsonb,
+  anki_id bigint,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.anki_decks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  nome text not null check (length(trim(nome)) > 0),
+  preset_id uuid references public.anki_presets (id) on delete set null,
+  descricao text,
+  overrides jsonb not null default '{}'::jsonb,
+  collapsed boolean not null default false,
+  anki_id bigint,
+  created_at timestamptz not null default now(),
+  unique (user_id, nome)
+);
+
+create table if not exists public.anki_note_types (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  nome text not null,
+  kind text not null default 'normal' check (kind in ('normal', 'cloze')),
+  fields jsonb not null default '[]'::jsonb,
+  templates jsonb not null default '[]'::jsonb,
+  css text not null default '',
+  sort_field integer not null default 0,
+  anki_id bigint,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.anki_notes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  note_type_id uuid not null references public.anki_note_types (id) on delete cascade,
+  guid text not null,
+  fields jsonb not null default '[]'::jsonb,
+  tags text[] not null default '{}',
+  anki_id bigint,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, guid)
+);
+
+create table if not exists public.anki_cards (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  note_id uuid not null references public.anki_notes (id) on delete cascade,
+  deck_id uuid not null references public.anki_decks (id) on delete cascade,
+  ord integer not null default 0,
+  state smallint not null default 0 check (state between 0 and 3),
+  due timestamptz not null default now(),
+  stability double precision not null default 0,
+  difficulty double precision not null default 0,
+  scheduled_days integer not null default 0,
+  learning_steps integer not null default 0,
+  reps integer not null default 0,
+  lapses integer not null default 0,
+  last_review timestamptz,
+  position bigint not null default 0,
+  suspended boolean not null default false,
+  buried_until date,
+  flag smallint not null default 0 check (flag between 0 and 7),
+  anki_id bigint,
+  created_at timestamptz not null default now(),
+  unique (note_id, ord)
+);
+
+create table if not exists public.anki_revlog (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  card_id uuid not null references public.anki_cards (id) on delete cascade,
+  deck_id uuid,
+  rating smallint not null check (rating between 0 and 4),
+  kind smallint not null check (kind between 0 and 4),
+  review_at timestamptz not null default now(),
+  duration_ms integer not null default 0,
+  scheduled_days integer not null default 0,
+  stability double precision,
+  difficulty double precision,
+  due timestamptz,
+  anki_id bigint,
+  unique (card_id, anki_id)
+);
+
+create table if not exists public.anki_media (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  nome text not null,
+  path text not null,
+  size integer not null default 0,
+  created_at timestamptz not null default now(),
+  primary key (user_id, nome)
+);
+
+create index if not exists anki_cards_queue_idx on public.anki_cards (user_id, deck_id, state, due);
+create index if not exists anki_cards_note_idx on public.anki_cards (note_id);
+create index if not exists anki_revlog_day_idx on public.anki_revlog (user_id, review_at);
+create index if not exists anki_revlog_card_idx on public.anki_revlog (card_id);
+
+alter table public.anki_settings enable row level security;
+alter table public.anki_presets enable row level security;
+alter table public.anki_decks enable row level security;
+alter table public.anki_note_types enable row level security;
+alter table public.anki_notes enable row level security;
+alter table public.anki_cards enable row level security;
+alter table public.anki_revlog enable row level security;
+alter table public.anki_media enable row level security;
+
+drop policy if exists "anki_settings_all_self" on public.anki_settings;
+create policy "anki_settings_all_self" on public.anki_settings
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "anki_presets_all_self" on public.anki_presets;
+create policy "anki_presets_all_self" on public.anki_presets
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "anki_decks_all_self" on public.anki_decks;
+create policy "anki_decks_all_self" on public.anki_decks
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "anki_note_types_all_self" on public.anki_note_types;
+create policy "anki_note_types_all_self" on public.anki_note_types
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "anki_notes_all_self" on public.anki_notes;
+create policy "anki_notes_all_self" on public.anki_notes
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "anki_cards_all_self" on public.anki_cards;
+create policy "anki_cards_all_self" on public.anki_cards
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "anki_revlog_all_self" on public.anki_revlog;
+create policy "anki_revlog_all_self" on public.anki_revlog
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "anki_media_all_self" on public.anki_media;
+create policy "anki_media_all_self" on public.anki_media
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Contagens cruas por baralho (sem aplicar limites diários — isso é feito no
+-- app, que conhece a árvore de baralhos e os presets). Aprendizagem "do dia"
+-- é a que tem etapa menor que 1 dia; a de etapa de 1 dia ou mais conta como
+-- revisão, igual ao Anki.
+create or replace function public.anki_deck_counts(p_day_end timestamptz, p_today date)
+returns table (deck_id uuid, new_count bigint, learn_count bigint, review_count bigint)
+language sql stable security invoker set search_path = public as $$
+  select c.deck_id,
+         count(*) filter (where c.state = 0),
+         count(*) filter (where c.state in (1, 3) and c.due < p_day_end
+                          and c.due - coalesce(c.last_review, c.due) < interval '1 day'),
+         count(*) filter (where c.due < p_day_end and (c.state = 2 or (c.state in (1, 3)
+                          and c.due - coalesce(c.last_review, c.due) >= interval '1 day')))
+  from anki_cards c
+  where c.user_id = auth.uid() and not c.suspended
+    and (c.buried_until is null or c.buried_until < p_today)
+  group by c.deck_id
+$$;
+
+create or replace function public.anki_studied_today(p_day_start timestamptz)
+returns table (deck_id uuid, new_studied bigint, review_studied bigint)
+language sql stable security invoker set search_path = public as $$
+  select r.deck_id,
+         count(*) filter (where r.kind = 0),
+         count(*) filter (where r.kind = 2)
+  from anki_revlog r
+  where r.user_id = auth.uid() and r.review_at >= p_day_start and r.rating between 1 and 4
+  group by r.deck_id
+$$;
+
+-- Apagar baralho apaga os cartões dele e as notas que ficaram sem nenhum
+-- cartão (no Anki não existe nota sem cartão).
+create or replace function public.anki_delete_decks(p_deck_ids uuid[])
+returns void
+language plpgsql security invoker set search_path = public as $$
+begin
+  delete from anki_cards where user_id = auth.uid() and deck_id = any (p_deck_ids);
+  delete from anki_notes n where n.user_id = auth.uid()
+    and not exists (select 1 from anki_cards c where c.note_id = n.id);
+  delete from anki_decks where user_id = auth.uid() and id = any (p_deck_ids);
+end
+$$;
+
+insert into storage.buckets (id, name, public)
+values ('anki-media', 'anki-media', false)
+on conflict (id) do nothing;
+
+drop policy if exists "anki_media_objects_select" on storage.objects;
+create policy "anki_media_objects_select" on storage.objects
+  for select using (bucket_id = 'anki-media' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "anki_media_objects_insert" on storage.objects;
+create policy "anki_media_objects_insert" on storage.objects
+  for insert with check (bucket_id = 'anki-media' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "anki_media_objects_update" on storage.objects;
+create policy "anki_media_objects_update" on storage.objects
+  for update using (bucket_id = 'anki-media' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "anki_media_objects_delete" on storage.objects;
+create policy "anki_media_objects_delete" on storage.objects
+  for delete using (bucket_id = 'anki-media' and (storage.foldername(name))[1] = auth.uid()::text);

@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react'
 import { Routes, Route } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -10,6 +11,9 @@ import Financas from './routes/Financas'
 import Group from './routes/Group'
 import Planning from './routes/Planning'
 import Tarefas from './routes/Tarefas'
+
+// O Anki é grande (FSRS, leitor de .apkg) e só baixa quando a aba abre.
+const Anki = lazy(() => import('./routes/Anki'))
 
 function AppLayout({ children }) {
   const { session } = useAuth()
@@ -72,6 +76,16 @@ function AppRoutes() {
           element={
             <ProtectedRoute>
               <Planning />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/anki/*"
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<div className="page-loading">Carregando...</div>}>
+                <Anki />
+              </Suspense>
             </ProtectedRoute>
           }
         />
