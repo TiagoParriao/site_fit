@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { playItems, stopAudio } from '../../lib/anki/audioPlayer.js'
 
 // O HTML do cartão vem de baralhos importados (às vezes de terceiros) e pode
 // ter <script>. Por isso ele roda num iframe isolado: sem allow-same-origin,
@@ -60,23 +61,9 @@ const BRIDGE = `
     setTimeout(function () { input.focus(); }, 60);
   }
 
-  var audio = null;
-  var playToken = 0;
-  function playOne(el, token) {
-    return new Promise(function (resolve) {
-      if (token !== playToken) return resolve();
-      if (el.dataset.sound) {
-        if (audio) audio.pause();
-        audio = new Audio(el.dataset.sound);
-        audio.onended = resolve; audio.onerror = resolve;
-        audio.play().catch(resolve);
-      } else if (window.speechSynthesis) {
-        var u = new SpeechSynthesisUtterance(el.dataset.ttsText);
-        if (el.dataset.ttsLang) u.lang = el.dataset.ttsLang.replace('_', '-');
-        u.onend = resolve; u.onerror = resolve;
-        speechSynthesis.speak(u);
-      } else resolve();
-    });
+  // O som é tocado pela página (ver audioPlayer.js); aqui só dizemos o quê.
+  function item(el) {
+    return el.dataset.sound ? { sound: el.dataset.sound } : { tts: el.dataset.ttsText, lang: el.dataset.ttsLang || '' };
   }
   function soundEls(onlyAnswer) {
     var list = Array.prototype.slice.call(document.querySelectorAll('[data-sound],[data-tts-text]'));
@@ -84,24 +71,16 @@ const BRIDGE = `
     if (onlyAnswer && hr) list = list.filter(function (el) { return hr.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING; });
     return list;
   }
-  function stop() { playToken++; if (audio) audio.pause(); if (window.speechSynthesis) speechSynthesis.cancel(); }
-  async function playAll(onlyAnswer) {
-    stop();
-    var token = playToken;
-    var els = soundEls(onlyAnswer);
-    for (var i = 0; i < els.length; i++) await playOne(els[i], token);
-    if (token === playToken) post({ type: 'audioDone', count: els.length });
-  }
   document.addEventListener('click', function (e) {
     var el = e.target.closest && e.target.closest('[data-sound],[data-tts-text]');
     if (!el) return;
-    e.preventDefault(); stop(); playOne(el, playToken);
+    e.preventDefault();
+    post({ type: 'playItems', items: [item(el)], auto: false });
   });
   window.addEventListener('message', function (e) {
     if (e.source !== parent) return;
     var d = e.data || {};
-    if (d.type === 'play') playAll(Boolean(d.onlyAnswer));
-    if (d.type === 'stop') stop();
+    if (d.type === 'play') post({ type: 'playItems', items: soundEls(Boolean(d.onlyAnswer)).map(item), auto: true });
   });
   post({ type: 'ready' });
 })();
@@ -128,9 +107,13 @@ export default function CardFrame({ html, css, ord, onMessage, playRequest, minH
   const onMessageRef = useRef(onMessage)
   onMessageRef.current = onMessage
 
+  // Trocou o cartão (ou virou pra resposta): para o som anterior, como no Anki.
   useEffect(() => {
     setReady(false)
+    stopAudio()
   }, [srcDoc])
+
+  useEffect(() => () => stopAudio(), [])
 
   useEffect(() => {
     function handle(e) {
@@ -139,6 +122,15 @@ export default function CardFrame({ html, css, ord, onMessage, playRequest, minH
       if (!d || !d.__anki) return
       if (d.type === 'height') setHeight(Math.max(minHeight, d.h))
       if (d.type === 'ready') setReady(true)
+      if (d.type === 'playItems') {
+        const items = (Array.isArray(d.items) ? d.items : []).filter(
+          (it) => (typeof it.sound === 'string' && /^https:\/\//.test(it.sound)) || typeof it.tts === 'string'
+        )
+        playItems(items).then((res) => {
+          if (!res.stopped) onMessageRef.current?.({ type: 'audioDone', count: res.count, blocked: res.blocked, auto: d.auto })
+        })
+        return
+      }
       onMessageRef.current?.(d)
     }
     window.addEventListener('message', handle)

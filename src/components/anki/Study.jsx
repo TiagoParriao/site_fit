@@ -32,6 +32,7 @@ import {
 } from '../../lib/anki/scheduler.js'
 import { renderAnswer, renderQuestion } from '../../lib/anki/render.js'
 import { applyMediaUrls, mediaRefs } from '../../lib/anki/media.js'
+import { unlockAudio } from '../../lib/anki/audioPlayer.js'
 
 const FLAGS = [
   { value: 1, label: 'Vermelha', color: '#e5484d' },
@@ -81,6 +82,7 @@ export default function Study() {
   const noteTypes = useRef(new Map())
   const undoStack = useRef([])
   const typedRef = useRef('')
+  const warmedAudio = useRef(new Set())
   const writeChain = useRef(Promise.resolve())
   const day = useMemo(() => ankiDay(new Date(), settings.next_day_starts_at), [settings.next_day_starts_at])
 
@@ -146,7 +148,18 @@ export default function Study() {
         const args = { noteType, note, card: row, deckName: '' }
         for (const n of mediaRefs(`${renderQuestion(args)}\n${renderAnswer(args, '')}\n${noteType.css || ''}`)) names.add(n)
       }
-      if (names.size) media.resolve(names).catch(() => {})
+      if (!names.size) return
+      media
+        .resolve(names)
+        .then((urls) => {
+          // Baixa o áudio antes, pra ele sair assim que o cartão abrir.
+          for (const [name, url] of urls) {
+            if (!/\.(mp3|ogg|oga|opus|wav|m4a|aac|flac|webm)$/i.test(name) || warmedAudio.current.has(url)) continue
+            warmedAudio.current.add(url)
+            fetch(url).catch(() => {})
+          }
+        })
+        .catch(() => {})
     },
     [media]
   )
@@ -520,11 +533,26 @@ export default function Study() {
     return () => window.removeEventListener('keydown', onKey)
   }, [handleKey])
 
+  // Qualquer toque/tecla na página libera o som automático dos cartões
+  // (e toca o que o navegador tiver bloqueado).
+  useEffect(() => {
+    const opts = { capture: true }
+    window.addEventListener('pointerdown', unlockAudio, opts)
+    window.addEventListener('keydown', unlockAudio, opts)
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio, opts)
+      window.removeEventListener('keydown', unlockAudio, opts)
+    }
+  }, [])
+
   const onFrameMessage = useCallback(
     (m) => {
       if (m.type === 'typed') typedRef.current = m.value
       if (m.type === 'key') handleKey(m)
-      if (m.type === 'audioDone') setAudioDoneAt(Date.now())
+      if (m.type === 'audioDone') {
+        setAudioDoneAt(Date.now())
+        if (m.blocked) setInfo('O navegador segurou o som. Toque em qualquer lugar da página que ele toca, e daí em diante sai sozinho.')
+      }
     },
     [handleKey]
   )
